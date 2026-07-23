@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>광합성에 영향을 미치는 요인 시뮬레이터</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js 로드 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- 폰트 어썸 (아이콘용) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #f0fdf4; /* 연한 녹색 배경 */
+        }
+        
+        /* 수조 및 애니메이션 관련 스타일 */
+        .aquarium {
+            position: relative;
+            width: 100%;
+            height: 300px;
+            background: linear-gradient(180deg, #a5f3fc 0%, #06b6d4 100%);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.2);
+            border: 4px solid #334155;
+        }
+
+        .plant {
+            position: absolute;
+            bottom: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 120px;
+            height: 200px;
+            /* 간단한 수초 모양을 SVG로 배경에 삽입 */
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 200'%3E%3Cpath d='M50,200 Q20,100 50,20 Q80,100 50,200 Z' fill='%2322c55e'/%3E%3Cpath d='M50,180 Q10,120 40,60 Q70,120 50,180 Z' fill='%2316a34a'/%3E%3Cpath d='M50,190 Q90,130 60,70 Q30,130 50,190 Z' fill='%2315803d'/%3E%3C/svg%3E");
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: bottom;
+        }
+
+        /* 기포 스타일 */
+        .bubble {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.7);
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.9);
+            /* 초기 위치는 수초 근처 */
+            bottom: 150px; 
+            left: calc(50% + var(--offset));
+            animation: rise linear forwards;
+        }
+
+        @keyframes rise {
+            0% {
+                transform: translateY(0) scale(0.5);
+                opacity: 0;
+            }
+            10% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(-200px) scale(1.2);
+                opacity: 0;
+            }
+        }
+
+        /* 전등 효과 */
+        .lamp {
+            position: absolute;
+            top: -20px;
+            left: -20px;
+            width: 100px;
+            height: 100px;
+            background: radial-gradient(circle, rgba(253,224,71,var(--light-intensity)) 0%, rgba(255,255,255,0) 70%);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* 커스텀 슬라이더 스타일 */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #22c55e;
+            cursor: pointer;
+            margin-top: -8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        input[type=range]:focus {
+            outline: none;
+        }
+    </style>
+</head>
+<body class="text-slate-800 p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto bg-white rounded-2xl shadow-xl overflow-hidden">
+        
+        <!-- Header -->
+        <header class="bg-green-600 text-white p-6 text-center">
+            <h1 class="text-3xl font-bold mb-2"><i class="fas fa-leaf mr-2"></i>광합성에 영향을 미치는 요인</h1>
+            <p class="text-green-100">빛의 세기, 이산화탄소 농도, 온도를 변화시키며 수초의 기포 발생량을 관찰해 봅시다.</p>
+        </header>
+
+        <div class="flex flex-col lg:flex-row p-6 gap-6">
+            
+            <!-- Left Column: Controls & Chart -->
+            <div class="w-full lg:w-1/2 space-y-6">
+                
+                <!-- Controls -->
+                <div class="bg-slate-50 p-5 rounded-xl border border-slate-200 shadow-inner">
+                    <h2 class="text-xl font-bold mb-4 flex items-center text-slate-700">
+                        <i class="fas fa-sliders-h mr-2 text-green-500"></i>환경 조절
+                    </h2>
+                    
+                    <!-- Light Intensity -->
+                    <div class="mb-5">
+                        <div class="flex justify-between mb-1">
+                            <label for="light" class="font-medium text-slate-700 flex items-center">
+                                <i class="fas fa-sun text-yellow-500 mr-2"></i>빛의 세기 (Lux)
+                            </label>
+                            <span id="light-val" class="font-bold text-green-600">50</span>
+                        </div>
+                        <input type="range" id="light" min="0" max="100" value="50" class="w-full">
+                        <div class="flex justify-between text-xs text-slate-400 mt-1">
+                            <span>약함</span>
+                            <span>강함</span>
+                        </div>
+                    </div>
+
+                    <!-- CO2 Concentration -->
+                    <div class="mb-5">
+                        <div class="flex justify-between mb-1">
+                            <label for="co2" class="font-medium text-slate-700 flex items-center">
+                                <i class="fas fa-cloud text-gray-500 mr-2"></i>이산화탄소 농도 (%)
+                            </label>
+                            <span id="co2-val" class="font-bold text-green-600">0.03</span>
+                        </div>
+                        <input type="range" id="co2" min="0.00" max="0.30" step="0.01" value="0.03" class="w-full">
+                        <div class="flex justify-between text-xs text-slate-400 mt-1">
+                            <span>낮음</span>
+                            <span>높음</span>
+                        </div>
+                    </div>
+
+                    <!-- Temperature -->
+                    <div class="mb-2">
+                        <div class="flex justify-between mb-1">
+                            <label for="temp" class="font-medium text-slate-700 flex items-center">
+                                <i class="fas fa-thermometer-half text-red-500 mr-2"></i>온도 (°C)
+                            </label>
+                            <span id="temp-val" class="font-bold text-green-600">20</span>
+                        </div>
+                        <input type="range" id="temp" min="0" max="50" value="20" class="w-full">
+                        <div class="flex justify-between text-xs text-slate-400 mt-1">
+                            <span>얼음물 (0°C)</span>
+                            <span>뜨거운 물 (50°C)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Simulation Info / Buttons -->
+                <div class="flex justify-between items-center bg-green-50 p-4 rounded-xl border border-green-100">
+                    <div class="text-sm">
+                        <p class="font-semibold text-green-800">현재 상태:</p>
+                        <p id="status-text" class="text-slate-600">광합성이 원활하게 일어나고 있습니다.</p>
+                    </div>
+                    <div class="flex gap-2">
+                         <button id="record-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded transition duration-200 flex items-center">
+                            <i class="fas fa-chart-line mr-2"></i>기록하기
+                        </button>
+                        <button id="reset-btn" class="bg-slate-500 hover:bg-slate-600 text-white font-bold py-2 px-4 rounded transition duration-200">
+                            <i class="fas fa-undo"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Chart -->
+                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                    <h2 class="text-lg font-bold mb-2 text-slate-700 text-center">광합성량 (분당 기포 수)</h2>
+                    <div class="relative h-48 w-full">
+                        <canvas id="rateChart"></canvas>
+                    </div>
+                    <p class="text-xs text-center text-slate-400 mt-2">* 기록하기 버튼을 눌러 그래프에 점을 찍어보세요.</p>
+                </div>
+
+            </div>
+
+            <!-- Right Column: Aquarium Simulation -->
+            <div class="w-full lg:w-1/2 flex flex-col justify-center">
+                
+                <div class="bg-slate-100 p-4 rounded-xl border border-slate-200 shadow-inner mb-4 relative">
+                     <!-- 램프 이미지 및 효과 -->
+                     <div class="absolute -top-6 -left-6 z-20 w-32 h-32 flex flex-col items-center">
+                         <div class="w-16 h-8 bg-gray-700 rounded-t-lg"></div>
+                         <div class="w-20 h-10 bg-yellow-100 rounded-b-full border-4 border-gray-700 border-t-0 flex justify-center overflow-hidden">
+                             <div class="w-8 h-8 bg-yellow-300 rounded-full mt-1 animate-pulse" id="lamp-bulb" style="opacity: 0.5;"></div>
+                         </div>
+                     </div>
+                     <div class="lamp" id="lamp-effect" style="--light-intensity: 0.5; width: 300px; height: 300px; top:-50px; left:-50px;"></div>
+
+                    <!-- 수조 -->
+                    <div class="aquarium" id="aquarium">
+                        <!-- 온도계 표시 (간단히 CSS로) -->
+                        <div class="absolute right-4 top-4 w-4 h-32 bg-gray-200 rounded-full border-2 border-gray-400 flex flex-col justify-end p-0.5 z-10 overflow-hidden">
+                            <div id="thermometer-liquid" class="w-full bg-red-500 rounded-full transition-all duration-300" style="height: 40%;"></div>
+                            <!-- 눈금 -->
+                            <div class="absolute inset-0 flex flex-col justify-between py-2 pointer-events-none">
+                                <div class="w-1.5 h-[1px] bg-gray-500"></div>
+                                <div class="w-1 h-[1px] bg-gray-500"></div>
+                                <div class="w-1.5 h-[1px] bg-gray-500"></div>
+                                <div class="w-1 h-[1px] bg-gray-500"></div>
+                                <div class="w-1.5 h-[1px] bg-gray-500"></div>
+                            </div>
+                        </div>
+
+                        <!-- 수초 -->
+                        <div class="plant"></div>
+                        
+                        <!-- 기포가 생성될 컨테이너 -->
+                        <div id="bubbles-container" class="absolute inset-0 overflow-hidden pointer-events-none"></div>
+                    </div>
+                    
+                    <div class="flex justify-between mt-3 px-2">
+                        <div class="text-center">
+                            <span class="block text-xl font-bold text-blue-600" id="current-rate">0</span>
+                            <span class="text-xs text-slate-500">예상 기포/분</span>
+                        </div>
+                        <div class="text-center">
+                            <span class="block text-xl font-bold text-green-600" id="co2-indicator">보통</span>
+                            <span class="text-xs text-slate-500">수조 내 CO₂</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Questions -->
+                <div class="bg-yellow-50 p-5 rounded-xl border border-yellow-200">
+                    <h3 class="font-bold text-yellow-800 mb-3 flex items-center">
+                        <i class="fas fa-lightbulb text-yellow-500 mr-2"></i>생각해 봅시다
+                    </h3>
+                    <ul class="space-y-4 text-sm text-slate-700">
+                        <li class="flex items-start">
+                            <span class="bg-yellow-200 text-yellow-800 rounded-full w-6 h-6 flex items-center justify-center font-bold mr-3 shrink-0">1</span>
+                            <p>빛의 세기를 계속해서 강하게 하면, 수초에서 발생하는 기포의 수는 무한정 늘어날까요? 시뮬레이터에서 빛의 세기를 최대치까지 올린 후 그래프의 변화를 관찰하고 그 이유를 생각해 보세요.</p>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="bg-yellow-200 text-yellow-800 rounded-full w-6 h-6 flex items-center justify-center font-bold mr-3 shrink-0">2</span>
+                            <p>온도를 40°C 이상으로 높이면 기포 발생량에 어떤 변화가 생기나요? 우리 몸이 너무 뜨거우면 아픈 것처럼, 식물의 광합성에 온도가 미치는 영향을 설명해 보세요.</p>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // DOM 요소 가져오기
+        const lightInput = document.getElementById('light');
+        const co2Input = document.getElementById('co2');
+        const tempInput = document.getElementById('temp');
+        
+        const lightValDisplay = document.getElementById('light-val');
+        const co2ValDisplay = document.getElementById('co2-val');
+        const tempValDisplay = document.getElementById('temp-val');
+        
+        const currentRateDisplay = document.getElementById('current-rate');
+        const statusText = document.getElementById('status-text');
+        const co2Indicator = document.getElementById('co2-indicator');
+        
+        const bubblesContainer = document.getElementById('bubbles-container');
+        const lampBulb = document.getElementById('lamp-bulb');
+        const lampEffect = document.getElementById('lamp-effect');
+        const thermometerLiquid = document.getElementById('thermometer-liquid');
+        
+        const recordBtn = document.getElementById('record-btn');
+        const resetBtn = document.getElementById('reset-btn');
+
+        // 상태 변수
+        let currentPhotosynthesisRate = 0; // 0 ~ 100 정도의 상대적 수치
+        let bubbleInterval;
+        let recordedData = []; // {label: string, rate: number}
+
+        // Chart.js 초기화
+        const ctx = document.getElementById('rateChart').getContext('2d');
+        const rateChart = new Chart(ctx, {
+            type: 'bar', // 점(scatter/line) 대신 직관적인 막대그래프로 시작
+            data: {
+                labels: [],
+                datasets: [{
+                    label: '분당 기포 수',
+                    data: [],
+                    backgroundColor: 'rgba(59, 130, 246, 0.6)',
+                    borderColor: 'rgb(59, 130, 246)',
+                    borderWidth: 1,
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 120, // 최대 기포 수 고정
+                        title: {
+                            display: true,
+                            text: '기포 수 (개/분)'
+                        }
+                    },
+                    x: {
+                        title: {
+                            display: true,
+                            text: '기록 (빛/CO₂/온도)'
+                        },
+                        ticks: {
+                            maxRotation: 45,
+                            minRotation: 45,
+                            font: { size: 10 }
+                        }
+                    }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            title: (context) => context[0].label,
+                            label: (context) => `기포 수: ${context.parsed.y}개/분`
+                        }
+                    }
+                }
+            }
+        });
+
+        // 광합성량 계산 함수 (과학적 원리 기반 근사치)
+        function calculatePhotosynthesis() {
+            const light = parseFloat(lightInput.value); // 0 ~ 100
+            const co2 = parseFloat(co2Input.value);     // 0 ~ 0.3
+            const temp = parseFloat(tempInput.value);   // 0 ~ 50
+
+            // 1. 빛의 영향: 한계점(포화점)이 있는 로그/마이클리스-멘텐 형태
+            // 빛이 0이면 광합성 0. 일정 수준 이상이면 증가율 감소 (포화)
+            let lightFactor = (light * 2) / (light + 20); // 0 ~ 1.6 정도
+
+            // 2. CO2의 영향: 한계점이 있는 형태
+            // CO2가 0이면 광합성 0.
+            let co2Factor = (co2 * 10) / (co2 * 10 + 0.1); // 0 ~ 1 가까운 값
+
+            // 3. 온도의 영향: 최적 온도(약 35도)를 가지는 종형(벨 곡선) 곡선
+            // 효소 작용이므로 최적온도를 넘으면 급격히 감소 (변성)
+            let tempFactor = 0;
+            if (temp <= 0) {
+                tempFactor = 0;
+            } else if (temp <= 35) {
+                // 0~35도 구간: 이차 함수 형태로 증가
+                tempFactor = Math.pow(temp / 35, 1.5);
+            } else if (temp <= 50) {
+                // 35~50도 구간: 급격히 감소 (단백질 변성)
+                // 35도에서 1, 45도에서 거의 0
+                tempFactor = Math.max(0, 1 - Math.pow((temp - 35) / 10, 2));
+            } else {
+                tempFactor = 0;
+            }
+
+            // 종합 광합성량 (세 요인의 곱칙 적용, 최대값을 약 100으로 스케일링)
+            // 기본값(빛 50, CO2 0.03, 온도 20)일 때 약 30~40 정도 나오도록 조정
+            let rate = lightFactor * co2Factor * tempFactor * 70;
+            
+            // 약간의 랜덤성 부여 (자연스러운 관찰)
+            if(rate > 0) {
+                 rate += (Math.random() * 4 - 2); 
+            }
+            
+            currentPhotosynthesisRate = Math.max(0, Math.round(rate));
+            
+            updateUI();
+            manageBubbles();
+        }
+
+        function updateUI() {
+            const light = parseFloat(lightInput.value);
+            const co2 = parseFloat(co2Input.value);
+            const temp = parseFloat(tempInput.value);
+
+            // 텍스트 업데이트
+            lightValDisplay.textContent = light;
+            co2ValDisplay.textContent = co2.toFixed(2);
+            tempValDisplay.textContent = temp;
+            currentRateDisplay.textContent = currentPhotosynthesisRate;
+
+            // 전등 효과
+            lampBulb.style.opacity = light / 100;
+            lampEffect.style.setProperty('--light-intensity', (light / 100) * 0.8);
+            
+            if(light === 0) {
+                lampBulb.classList.remove('animate-pulse');
+                lampBulb.style.backgroundColor = '#9ca3af'; // 꺼진 색
+            } else {
+                lampBulb.classList.add('animate-pulse');
+                lampBulb.style.backgroundColor = '#fde047'; // 켜진 색
+            }
+
+            // 온도계 시각화 (0~50도를 0~100% 높이로 매핑)
+            const heightPercent = (temp / 50) * 100;
+            thermometerLiquid.style.height = `${heightPercent}%`;
+            // 온도에 따른 색상 변화 (차가움: 파랑 -> 따뜻함: 빨강)
+            if (temp < 15) thermometerLiquid.style.backgroundColor = '#3b82f6';
+            else if (temp < 30) thermometerLiquid.style.backgroundColor = '#22c55e';
+            else if (temp < 40) thermometerLiquid.style.backgroundColor = '#f97316';
+            else thermometerLiquid.style.backgroundColor = '#ef4444';
+
+            // CO2 인디케이터
+            if (co2 < 0.02) co2Indicator.textContent = "부족";
+            else if (co2 < 0.1) co2Indicator.textContent = "적절";
+            else co2Indicator.textContent = "풍부";
+
+            // 상태 메시지 업데이트
+            if (currentPhotosynthesisRate === 0) {
+                if (light === 0) statusText.textContent = "빛이 없어 광합성을 할 수 없습니다.";
+                else if (co2 === 0) statusText.textContent = "이산화탄소가 없어 광합성을 할 수 없습니다.";
+                else if (temp <= 0 || temp >= 50) statusText.textContent = "온도가 적절하지 않아 효소가 작용하지 못합니다.";
+                else statusText.textContent = "광합성이 일어나지 않고 있습니다.";
+                statusText.className = "text-red-500 font-medium";
+            } else if (temp > 40) {
+                statusText.textContent = "온도가 너무 높아 광합성 능력이 급격히 떨어집니다.";
+                statusText.className = "text-orange-500 font-medium";
+            } else if (currentPhotosynthesisRate > 80) {
+                statusText.textContent = "광합성이 매우 활발하게 일어나고 있습니다!";
+                statusText.className = "text-green-600 font-bold";
+            } else {
+                statusText.textContent = "광합성이 원활하게 일어나고 있습니다.";
+                statusText.className = "text-slate-600";
+            }
+        }
+
+        function createBubble() {
+            if (currentPhotosynthesisRate <= 0) return;
+
+            const bubble = document.createElement('div');
+            bubble.classList.add('bubble');
+            
+            // 크기 랜덤 (4px ~ 10px)
+            const size = Math.random() * 6 + 4;
+            bubble.style.width = `${size}px`;
+            bubble.style.height = `${size}px`;
+            
+            // 위치 랜덤 오프셋 (수초 주변)
+            const offset = (Math.random() * 40 - 20); // -20px to 20px
+            bubble.style.setProperty('--offset', `${offset}px`);
+            
+            // 올라가는 속도 랜덤
+            const duration = Math.random() * 1 + 1.5; // 1.5s ~ 2.5s
+            bubble.style.animationDuration = `${duration}s`;
+
+            bubblesContainer.appendChild(bubble);
+
+            // 애니메이션 끝나면 DOM에서 제거
+            setTimeout(() => {
+                bubble.remove();
+            }, duration * 1000);
+        }
+
+        function manageBubbles() {
+            // 기존 인터벌 제거
+            if (bubbleInterval) clearInterval(bubbleInterval);
+
+            // currentPhotosynthesisRate가 '분당 기포 수'를 의미하므로,
+            // 1초당 생성해야 할 기포 수 = rate / 60
+            // 기포 1개 생성 주기간격(ms) = 1000 / (rate / 60) = 60000 / rate
+            
+            if (currentPhotosynthesisRate > 0) {
+                let intervalTime = 60000 / currentPhotosynthesisRate;
+                
+                // 시각적 한계 처리 (너무 빠르면 브라우저 부하 및 부자연스러움)
+                if (intervalTime < 50) intervalTime = 50; 
+                
+                bubbleInterval = setInterval(createBubble, intervalTime);
+            }
+        }
+
+        // 이벤트 리스너 등록
+        [lightInput, co2Input, tempInput].forEach(input => {
+            input.addEventListener('input', calculatePhotosynthesis);
+        });
+
+        // 기록하기 버튼
+        recordBtn.addEventListener('click', () => {
+            const light = lightInput.value;
+            const co2 = co2Input.value;
+            const temp = tempInput.value;
+            const rate = currentPhotosynthesisRate;
+
+            // 라벨 생성 (L:빛, C:CO2, T:온도)
+            const label = `L${light}/C${co2}/T${temp}`;
+
+            // 차트에 데이터 추가
+            rateChart.data.labels.push(label);
+            rateChart.data.datasets[0].data.push(rate);
+            
+            // 데이터가 너무 많으면 앞쪽 제거 (최대 8개)
+            if (rateChart.data.labels.length > 8) {
+                rateChart.data.labels.shift();
+                rateChart.data.datasets[0].data.shift();
+            }
+            
+            rateChart.update();
+
+            // 버튼 효과
+            recordBtn.classList.add('bg-blue-700', 'scale-95');
+            setTimeout(() => {
+                recordBtn.classList.remove('bg-blue-700', 'scale-95');
+            }, 150);
+        });
+
+        // 초기화 버튼
+        resetBtn.addEventListener('click', () => {
+            lightInput.value = 50;
+            co2Input.value = 0.03;
+            tempInput.value = 20;
+            
+            rateChart.data.labels = [];
+            rateChart.data.datasets[0].data = [];
+            rateChart.update();
+            
+            calculatePhotosynthesis();
+        });
+
+        // 초기 실행
+        calculatePhotosynthesis();
+        
+    </script>
+</body>
+</html>
